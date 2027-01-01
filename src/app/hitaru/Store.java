@@ -2,13 +2,16 @@ package app.hitaru;
 
 import android.app.AppOpsManager;
 import android.app.usage.UsageEvents;
+import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.os.Build;
 import android.os.Process;
+import android.provider.Settings;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -39,8 +42,53 @@ final class Store {
     private static Store instance;
     private final Context c;
     final SharedPreferences prefs;
-    /** day (YYYY-MM-DD) to source to seconds */
-    private final TreeMap<String, Map<String, Double>> days = new TreeMap<>();
+    /** Time of a whole week, month, or year, from before the app counted each day. */
+    static final class Past {
+        final String source; final long from, to; final double seconds;
+        Past(String source, long from, long to, double seconds) { this.source = source; this.from = from; this.to = to; this.seconds = seconds; }
+    }
+
+    static final class Device {
+        String name = "";
+        long at;
+        /** day (YYYY-MM-DD) to source to seconds */
+        final TreeMap<String, Map<String, Double>> days = new TreeMap<>();
+        final List<Past> past = new ArrayList<>();
+
+        void read(JSONObject o) throws JSONException {
+            name = o.optString("name");
+            at = o.optLong("at");
+            JSONObject all = o.getJSONObject("days");
+            for (Iterator<String> i = all.keys(); i.hasNext(); ) {
+                String day = i.next();
+                JSONObject d = all.getJSONObject(day);
+                Map<String, Double> m = new HashMap<>();
+                for (Iterator<String> j = d.keys(); j.hasNext(); ) { String k = j.next(); m.put(k, d.getDouble(k)); }
+                days.put(day, m);
+            }
+            JSONArray p = o.optJSONArray("past");
+            for (int i = 0; p != null && i < p.length(); i++) {
+                JSONObject e = p.getJSONObject(i);
+                past.add(new Past(e.getString("source"), e.getLong("from"), e.getLong("to"), e.getDouble("seconds")));
+            }
+        }
+
+        JSONObject write() throws JSONException {
+            JSONObject all = new JSONObject();
+            for (Map.Entry<String, Map<String, Double>> d : days.entrySet()) {
+                JSONObject o = new JSONObject();
+                for (Map.Entry<String, Double> s : d.getValue().entrySet()) o.put(s.getKey(), Math.round(s.getValue() * 10) / 10.0);
+                all.put(d.getKey(), o);
+            }
+            JSONArray p = new JSONArray();
+            for (Past e : past) p.put(new JSONObject().put("source", e.source).put("from", e.from).put("to", e.to).put("seconds", Math.round(e.seconds)));
+            return new JSONObject().put("name", name).put("at", at).put("days", all).put("past", p);
+        }
+    }
+
+    private final Device own = new Device();
+    private final TreeMap<String, Map<String, Double>> days = own.days;
+    private final Map<String, Device> others = new TreeMap<>();
     private final List<String> tracked = new ArrayList<>();
     boolean serverFailed;
 
@@ -53,31 +101,24 @@ final class Store {
         this.c = c;
         prefs = c.getSharedPreferences("hitaru", Context.MODE_PRIVATE);
         try {
-            JSONObject all = new JSONObject(prefs.getString("days", "{}"));
-            for (Iterator<String> i = all.keys(); i.hasNext(); ) {
-                String day = i.next();
-                JSONObject o = all.getJSONObject(day);
-                Map<String, Double> m = new HashMap<>();
-                for (Iterator<String> j = o.keys(); j.hasNext(); ) { String k = j.next(); m.put(k, o.getDouble(k)); }
-                days.put(day, m);
-            }
+            own.read(new JSONObject().put("days", new JSONObject(prefs.getString("days", "{}"))).put("past", new JSONArray(prefs.getString("past", "[]"))));
         } catch (JSONException e) {
             // Keep the unreadable text instead of writing over it.
             prefs.edit().putString("days_damaged", prefs.getString("days", "")).apply();
         }
+        own.name = (Build.MANUFACTURER.substring(0, 1).toUpperCase(Locale.ROOT) + Build.MANUFACTURER.substring(1) + " " + Build.MODEL).trim();
+        try {
+            readOthers(new JSONObject(prefs.getString("others", "{}")));
+        } catch (JSONException e) { /* comes back with the next sync */ }
         for (String p : prefs.getString("tracked", "").split("\n")) if (!p.isEmpty()) tracked.add(p);
     }
 
     private synchronized void save() {
-        JSONObject all = new JSONObject();
         try {
-            for (Map.Entry<String, Map<String, Double>> d : days.entrySet()) {
-                JSONObject o = new JSONObject();
-                for (Map.Entry<String, Double> s : d.getValue().entrySet()) o.put(s.getKey(), Math.round(s.getValue() * 10) / 10.0);
-                all.put(d.getKey(), o);
-            }
+            JSONObject o = own.write();
+            prefs.edit().putString("days", o.getJSONObject("days").toString()).putString("past", o.getJSONArray("past").toString())
+                    .putString("tracked", String.join("\n", tracked)).apply();
         } catch (JSONException e) { throw new IllegalStateException(e); }
-        prefs.edit().putString("days", all.toString()).putString("tracked", String.join("\n", tracked)).apply();
     }
 
     // ---------- settings ----------
@@ -114,18 +155,23 @@ final class Store {
         if (!on) { tracked.remove(pkg); save(); return; }
         if (tracked.contains(pkg)) return;
         tracked.add(pkg);
-        SharedPreferences.Editor e = prefs.edit().putString("name." + pkg, label);
-        if (prefs.getInt("slot." + pkg, -1) < 0) {
-            int next = prefs.getInt("slots", 0);
-            e.putInt("slot." + pkg, next).putInt("slots", next + 1);
-        }
-        e.apply();
+        meet(pkg, label);
         // Time from before the app was tracked, unless some is already counted.
         boolean known = false;
         for (Map<String, Double> d : days.values()) known |= d.containsKey(pkg) || pkg.equals(MIMIZUKU_APP) && d.containsKey(MIMIZUKU);
         long cursor = prefs.getLong("cursor", 0);
         if (!known && cursor > 0 && allowed()) scan(cursor - BACKFILL, cursor, Collections.singleton(pkg), new String[3]);
         save();
+    }
+
+    /** Remembers the name of a source, and gives it a color for good. */
+    private void meet(String pkg, String label) {
+        SharedPreferences.Editor e = prefs.edit().putString("name." + pkg, label);
+        if (prefs.getInt("slot." + pkg, -1) < 0) {
+            int next = prefs.getInt("slots", 0);
+            e.putInt("slot." + pkg, next).putInt("slots", next + 1);
+        }
+        e.apply();
     }
 
     /** Tracks Terebi, Chimahon, and Mimizuku the first time each one is seen on the device. */
@@ -181,6 +227,125 @@ final class Store {
         prefs.edit().putLong("cursor", now)
                 .putString("open", open[0] == null ? "" : open[0] + "\n" + open[1] + "\n" + open[2]).apply();
         save();
+    }
+
+    /**
+     * Once per app, adds the time from before the daily count. Android keeps totals per week for about
+     * a month, per month for about half a year, and per year for about two years. Each total only adds
+     * what the days and the shorter periods inside it do not explain.
+     */
+    synchronized void countPast() {
+        if (!allowed() || prefs.getLong("cursor", 0) == 0) return;
+        UsageStatsManager usage = c.getSystemService(UsageStatsManager.class);
+        ZoneId zone = ZoneId.systemDefault();
+        long now = System.currentTimeMillis();
+        for (String pkg : tracked) {
+            if (fromServer(pkg) || prefs.getBoolean("past." + pkg, false)) continue;
+            boolean restored = false;
+            for (Past p : own.past) restored |= p.source.equals(pkg);
+            List<Past> known = new ArrayList<>();
+            long counted = now; // start of the first day that is counted
+            for (Map.Entry<String, Map<String, Double>> d : days.entrySet()) {
+                Double s = d.getValue().get(pkg);
+                if (s == null) continue;
+                LocalDate day = LocalDate.parse(d.getKey());
+                long from = day.atStartOfDay(zone).toInstant().toEpochMilli(), to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+                counted = Math.min(counted, from);
+                known.add(new Past(pkg, from, to, s));
+            }
+            long installed = 0;
+            try {
+                installed = c.getPackageManager().getPackageInfo(pkg, 0).firstInstallTime;
+            } catch (PackageManager.NameNotFoundException e) { /* removed since */ }
+            int[] spans = {UsageStatsManager.INTERVAL_WEEKLY, UsageStatsManager.INTERVAL_MONTHLY, UsageStatsManager.INTERVAL_YEARLY};
+            for (int span : spans) {
+                if (restored) break;
+                List<Past> found = new ArrayList<>();
+                Set<Long> seen = new HashSet<>();
+                for (UsageStats u : usage.queryUsageStats(span, now - 800 * 86400_000L, now)) {
+                    if (!u.getPackageName().equals(pkg) || !seen.add(u.getFirstTimeStamp())) continue;
+                    long from = u.getFirstTimeStamp(), to = Math.max(u.getLastTimeStamp(), from + 1);
+                    double left = u.getTotalTimeInForeground() / 1000.0;
+                    for (Past p : known) left -= p.seconds * Math.max(0, Math.min(to, p.to) - Math.max(from, p.from)) / (double) (p.to - p.from);
+                    // The rest was spent after the installation, and before the first counted day.
+                    from = Math.max(from, Math.min(installed, to - 1));
+                    if (counted > from) to = Math.min(to, counted);
+                    if (left >= 60) found.add(new Past(pkg, from, to, left));
+                }
+                known.addAll(found);
+                own.past.addAll(found);
+            }
+            prefs.edit().putBoolean("past." + pkg, true).apply();
+        }
+        save();
+    }
+
+    // ---------- other devices ----------
+
+    private void readOthers(JSONObject o) throws JSONException {
+        others.clear();
+        for (Iterator<String> i = o.keys(); i.hasNext(); ) {
+            String id = i.next();
+            Device d = new Device();
+            d.read(o.getJSONObject(id));
+            others.put(id, d);
+            JSONObject names = o.getJSONObject(id).optJSONObject("names");
+            if (names == null) continue;
+            for (Iterator<String> j = names.keys(); j.hasNext(); ) {
+                String pkg = j.next();
+                if (!prefs.contains("name." + pkg)) meet(pkg, names.getString(pkg));
+            }
+        }
+    }
+
+    synchronized List<Device> otherDevices() { return new ArrayList<>(others.values()); }
+
+    /** Sends the time of this device, and gets the time of the others. */
+    boolean syncDevices() {
+        String text;
+        try {
+            synchronized (this) {
+                String id = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ANDROID_ID);
+                JSONObject names = new JSONObject();
+                for (String p : tracked) names.put(p, name(p));
+                text = own.write().put("device", String.format("%16s", id).replace(' ', '0')).put("names", names).toString();
+            }
+            String answer = Hub.send(c, this, text);
+            if (answer == null) return false;
+            JSONObject o = new JSONObject(answer);
+            synchronized (this) {
+                // After a reinstallation, the history of this device comes back from the computer.
+                Device kept = new Device();
+                kept.read(o.getJSONObject("own"));
+                for (Map.Entry<String, Map<String, Double>> d : kept.days.entrySet())
+                    for (Map.Entry<String, Double> s : d.getValue().entrySet()) {
+                        if (s.getKey().equals(MIMIZUKU) || s.getKey().equals(YOUTUBE)) continue;
+                        days.computeIfAbsent(d.getKey(), k -> new HashMap<>()).merge(s.getKey(), s.getValue(), Math::max);
+                    }
+                own.past.clear();
+                own.past.addAll(kept.past);
+                readOthers(o.getJSONObject("others"));
+                prefs.edit().putString("others", o.getJSONObject("others").toString()).putLong("synced", System.currentTimeMillis()).apply();
+                save();
+            }
+            return true;
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    /** Everything, in the order that lets a reinstalled app find its history before it looks for an older one. */
+    void update(Runnable changed) {
+        countApps();
+        changed.run();
+        boolean first = prefs.getLong("synced", 0) == 0;
+        if (first) syncDevices();
+        countPast();
+        changed.run();
+        fetchMimizuku();
+        changed.run();
+        syncDevices();
+        changed.run();
     }
 
     /** Adds the time each app of `apps` was in front between two moments. `open` is updated. */
@@ -289,12 +454,34 @@ final class Store {
 
     static LocalDate monday(LocalDate d) { return d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)); }
 
-    /** Seconds per source, both days included. */
+    /** Seconds per source on all devices, both days included. */
     synchronized Map<String, Double> between(LocalDate from, LocalDate to) {
         Map<String, Double> out = new HashMap<>();
-        for (Map<String, Double> d : days.subMap(from.toString(), true, to.toString(), true).values())
-            for (Map.Entry<String, Double> s : d.entrySet()) out.merge(s.getKey(), s.getValue(), Double::sum);
+        add(out, own, from, to);
+        for (Device d : others.values()) {
+            Map<String, Double> theirs = new HashMap<>();
+            add(theirs, d, from, to);
+            for (Map.Entry<String, Double> s : theirs.entrySet()) {
+                // Each device gets the same numbers from Mimizuku, so they do not add up.
+                boolean shared = s.getKey().equals(MIMIZUKU) || s.getKey().equals(YOUTUBE);
+                out.merge(s.getKey(), s.getValue(), shared ? Math::max : Double::sum);
+            }
+        }
+        if (out.containsKey(MIMIZUKU)) out.remove(MIMIZUKU_APP);
         return out;
+    }
+
+    private static void add(Map<String, Double> out, Device device, LocalDate from, LocalDate to) {
+        for (Map<String, Double> d : device.days.subMap(from.toString(), true, to.toString(), true).values())
+            for (Map.Entry<String, Double> s : d.entrySet()) out.merge(s.getKey(), s.getValue(), Double::sum);
+        long days = to.toEpochDay() - from.toEpochDay() + 1;
+        ZoneId zone = ZoneId.systemDefault();
+        for (Past p : device.past) {
+            // A past total only shows in a period about as long as its own: never on a day of the calendar.
+            long length = (p.to - p.from) / 86400_000L;
+            LocalDate middle = Instant.ofEpochMilli(p.from / 2 + p.to / 2).atZone(zone).toLocalDate();
+            if (days >= 7 && days >= length - 1 && !middle.isBefore(from) && !middle.isAfter(to)) out.merge(p.source, p.seconds, Double::sum);
+        }
     }
 
     double total(LocalDate from, LocalDate to) {
@@ -304,9 +491,24 @@ final class Store {
     }
 
     synchronized LocalDate firstDay() {
-        for (Map.Entry<String, Map<String, Double>> d : days.entrySet())
-            for (double s : d.getValue().values()) if (s >= 1) return LocalDate.parse(d.getKey());
-        return LocalDate.now();
+        LocalDate first = LocalDate.now();
+        List<Device> all = new ArrayList<>(others.values());
+        all.add(own);
+        for (Device device : all) {
+            for (Map.Entry<String, Map<String, Double>> d : device.days.entrySet()) {
+                double s = 0;
+                for (double v : d.getValue().values()) s += v;
+                if (s < 1) continue;
+                LocalDate day = LocalDate.parse(d.getKey());
+                if (day.isBefore(first)) first = day;
+                break;
+            }
+            for (Past p : device.past) {
+                LocalDate day = Instant.ofEpochMilli(p.from).atZone(ZoneId.systemDefault()).toLocalDate();
+                if (day.isBefore(first)) first = day;
+            }
+        }
+        return first;
     }
 
     /** Days in a row with at least one minute. Today does not break it while it has none yet. */

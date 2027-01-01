@@ -7,7 +7,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 export JAVA_HOME="${JAVA_HOME:-$HOME/Android/jdk}"; export PATH="$JAVA_HOME/bin:$PATH"
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"; TOOLS="$SDK/build-tools/36.0.0"; JAR="$SDK/platforms/android-36/android.jar"
 KEYS="$HOME/.local/share/hitaru-build"   # keep it: an update must be signed with the same key
-VERSION_CODE=2; VERSION_NAME=1.1
+VERSION_CODE=3; VERSION_NAME=1.2
 
 OUT=Hitaru; [[ "${1:-}" == eink ]] && OUT=Hitaru-E-ink
 W="build/work-$OUT"; rm -rf "$W"; mkdir -p "$W/gen" "$W/classes" "$W/over/values" "$KEYS"
@@ -16,10 +16,18 @@ if [[ ! -f "$KEYS/hitaru.keystore" ]]; then
    keytool -genkeypair -keystore "$KEYS/hitaru.keystore" -storepass:file "$KEYS/password" -alias hitaru \
      -keyalg RSA -keysize 3072 -validity 20000 -dname "CN=Hitaru" 2>/dev/null)
 fi
-if [[ "${1:-}" == eink ]]; then cp eink/values/values.xml "$W/over/values/"
-elif [[ -f server-url ]]; then
-  printf '<resources><string name="server_default" translatable="false">%s</string></resources>' "$(cat server-url)" > "$W/over/values/values.xml"
-else echo '<resources/>' > "$W/over/values/values.xml"; fi
+if [[ ! -f "$KEYS/sync-key" ]]; then (umask 077; head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1 > "$KEYS/sync-key"); fi
+SERVER=""; HUB=""; EINK=false
+if [[ "${1:-}" == eink ]]; then EINK=true; elif [[ -f server-url ]]; then SERVER="$(cat server-url)"; fi
+if [[ -f hub-addresses ]]; then HUB="$(cat hub-addresses)"; fi
+cat > "$W/over/values/values.xml" <<X
+<resources>
+    <bool name="eink_default">$EINK</bool>
+    <string name="server_default" translatable="false">$SERVER</string>
+    <string name="hub_addresses" translatable="false">$HUB</string>
+    <string name="hub_key" translatable="false">$(cat "$KEYS/sync-key")</string>
+</resources>
+X
 "$TOOLS/aapt2" compile --dir res -o "$W/res.zip"
 "$TOOLS/aapt2" compile --dir "$W/over" -o "$W/over.zip"
 "$TOOLS/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest AndroidManifest.xml --java "$W/gen" -A assets \

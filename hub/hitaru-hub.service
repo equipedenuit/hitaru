@@ -1,0 +1,11 @@
+[Unit]
+Description=Hitaru hub (adds up the immersion time of the devices, port 8797)
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/hitaru/hub/hub.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

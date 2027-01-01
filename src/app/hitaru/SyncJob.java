@@ -19,9 +19,7 @@ public class SyncJob extends JobService {
     @Override public boolean onStartJob(JobParameters p) {
         new Thread(() -> {
             try {
-                Store s = Store.get(this);
-                s.countApps();
-                s.fetchMimizuku();
+                Store.get(this).update(() -> {});
             } finally {
                 jobFinished(p, false);
             }

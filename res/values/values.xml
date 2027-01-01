@@ -4,6 +4,8 @@
     <color name="bg">#f6f5f2</color>
     <bool name="eink_default">false</bool>
     <string name="server_default" translatable="false"></string>
+    <string name="hub_key" translatable="false"></string>
+    <string name="hub_addresses" translatable="false"></string>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">#c8692f</item>

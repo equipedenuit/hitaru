@@ -70,13 +70,7 @@ public class MainActivity extends Activity {
     }
 
     private void sync() {
-        new Thread(() -> {
-            store.countApps();
-            runOnUiThread(this::refresh);
-            if (store.server().isEmpty()) { store.serverFailed = false; return; }
-            store.fetchMimizuku();
-            runOnUiThread(this::refresh);
-        }).start();
+        new Thread(() -> store.update(() -> runOnUiThread(this::refresh))).start();
     }
 
     private void refresh() { if (!isDestroyed() && !settings) show(); }
@@ -153,7 +147,14 @@ public class MainActivity extends Activity {
     }
 
     /** Time of each source, as rows with the key of the chart. */
-    private void rows(LinearLayout into, Map<String, Double> times) {
+    private void rows(LinearLayout into, Map<String, Double> sources) {
+        // The same app can have another package name on another device.
+        Map<String, Double> times = new HashMap<>();
+        Map<String, String> byName = new HashMap<>();
+        for (Map.Entry<String, Double> e : sources.entrySet()) {
+            String first = byName.putIfAbsent(store.name(e.getKey()), e.getKey());
+            times.merge(first == null ? e.getKey() : first, e.getValue(), Double::sum);
+        }
         List<Map.Entry<String, Double>> list = new ArrayList<>(times.entrySet());
         list.removeIf(e -> e.getValue() < 1);
         list.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
@@ -428,6 +429,20 @@ public class MainActivity extends Activity {
             sync();
         }), 10);
         blocks.add(mimizuku);
+
+        LinearLayout devices = card("Other devices");
+        List<Store.Device> others = store.otherDevices();
+        space(devices, text(others.isEmpty() ? "The time of other devices is added when this one reaches the computer, at home or through Tailscale."
+                : "Their time is included in all figures.", 14, ui.regular, ui.ink2), 4);
+        for (Store.Device d : others) {
+            LinearLayout row = box(false);
+            TextView name = text(d.name, 15, ui.regular, ui.ink);
+            name.setPadding(0, 0, ui.px(10), 0);
+            row.addView(name, lp(0, -2, 1));
+            row.addView(text(new java.text.SimpleDateFormat("MMM d, HH:mm", Locale.ENGLISH).format(new Date(d.at)), 15, ui.medium, ui.ink));
+            space(devices, row, 9);
+        }
+        blocks.add(devices);
 
         blocks.add(text("Tracked apps", 16, ui.bold, ui.ink));
         List<Map.Entry<String, String>> apps = new ArrayList<>(store.launcherApps().entrySet());

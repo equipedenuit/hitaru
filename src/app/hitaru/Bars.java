@@ -37,7 +37,7 @@ final class Bars extends View {
         for (int i = 0; i <= 3; i++) {
             float y = Math.round(bottom - (float) (i * step * 60 * scale));
             p.setStyle(Paint.Style.FILL);
-            p.setColor(ui.line);
+            p.setColor(i == 0 ? ui.ink2 : ui.sunk);
             if (!ui.eink || i == 0) g.drawRect(x0, y, getWidth(), y + Math.max(1, ui.px(ui.eink ? 1.5f : 0.7f)), p);
             p.setColor(ui.ink2);
             p.setTextAlign(Paint.Align.LEFT);

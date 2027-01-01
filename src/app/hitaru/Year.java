@@ -82,7 +82,7 @@ final class Year extends View {
         float m = ui.px(ui.eink ? 2.5f : 1.5f), r = ui.px(ui.eink ? 2 : 4);
         if (!ui.eink) {
             p.setStyle(Paint.Style.FILL);
-            p.setColor(level == 0 ? ui.empty : ui.ramp[level - 1]);
+            p.setColor(level == 0 ? ui.sunk : ui.ramp[level - 1]);
             g.drawRoundRect(x + m, y + m, x + cell - m, y + cell - m, r, r, p);
             return;
         }

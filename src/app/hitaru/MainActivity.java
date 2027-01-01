@@ -3,6 +3,7 @@ package app.hitaru;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -30,7 +31,7 @@ public class MainActivity extends Activity {
     private Ui ui;
     private FrameLayout root;
     private boolean settings;
-    private int range, page, pages = 1;
+    private int range, ago, page, pages = 1;
     /** The blocks of the screen, from top to bottom. */
     private final List<View> blocks = new ArrayList<>();
 
@@ -38,7 +39,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         store = Store.get(this);
         ui = new Ui(this, store.eink());
-        if (state != null) { settings = state.getBoolean("settings"); range = state.getInt("range"); page = state.getInt("page"); }
+        if (state != null) { settings = state.getBoolean("settings"); range = state.getInt("range"); ago = state.getInt("ago"); page = state.getInt("page"); }
         root = new FrameLayout(this);
         root.setBackgroundColor(ui.bg);
         if (ui.eink) {
@@ -60,6 +61,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b) {
         b.putBoolean("settings", settings);
         b.putInt("range", range);
+        b.putInt("ago", ago);
         b.putInt("page", page);
     }
 
@@ -76,7 +78,13 @@ public class MainActivity extends Activity {
     private void refresh() { if (!isDestroyed() && !settings) show(); }
 
     private void back() {
-        if (settings) { settings = false; page = 0; show(); sync(); } else finish();
+        if (!settings) { finish(); return; }
+        boolean saved = saveFields();
+        url = null; // the fields go away
+        settings = false;
+        page = 0;
+        show();
+        if (saved) notice("Saved"); else sync();
     }
 
     @Override public void onBackPressed() { back(); }
@@ -109,20 +117,59 @@ public class MainActivity extends Activity {
 
     private LinearLayout card(String title) {
         LinearLayout l = box(true);
-        l.setBackground(shape(ui.surface, ui.line, ui.eink ? 1.5f : 0.7f, 14));
+        l.setBackground(shape(ui.surface, ui.line, ui.eink ? 2 : 0, 14));
         l.setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14));
-        if (title != null) l.addView(text(title, 16, ui.bold, ui.ink));
+        if (title != null) l.addView(text(title, 17, ui.bold, ui.ink));
         return l;
     }
 
     private TextView button(String label, boolean main, Runnable action) {
-        TextView t = text(label, 15, ui.medium, main ? ui.eink ? Color.WHITE : ui.surface : ui.ink);
+        TextView t = text(label, 14.5f, ui.medium, main ? ui.onAccent : ui.ink);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(ui.px(46));
+        t.setMinHeight(ui.px(44));
         t.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(8));
-        t.setBackground(main ? shape(ui.accent, 0, 0, 10) : shape(ui.surface, ui.line, ui.eink ? 1.5f : 1, 10));
+        t.setBackground(main ? shape(ui.accent, 0, 0, 10) : shape(ui.surface, ui.line, ui.eink ? 2 : 0, 10));
         t.setOnClickListener(v -> action.run());
         return t;
+    }
+
+    /** A filter: tinted when it is the chosen one. It sits on a card, so the others are one step darker than the card. */
+    private TextView chip(String label, boolean chosen, Runnable action) {
+        TextView t = text(label, 14, ui.medium, chosen ? ui.onTint : ui.ink);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(ui.px(36));
+        t.setPadding(ui.px(15), ui.px(6), ui.px(15), ui.px(6));
+        t.setBackground(shape(chosen ? ui.tint : ui.sunk, ui.line, ui.eink ? 2 : 0, 18));
+        t.setSelected(chosen);
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    /** A round button with an icon alone. */
+    private ImageView round(int icon, String label, boolean filled, Runnable action) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(icon);
+        v.setImageTintList(ColorStateList.valueOf(ui.ink));
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        v.setContentDescription(label);
+        v.setTooltipText(label);
+        if (filled) v.setBackground(shape(ui.surface, ui.line, ui.eink ? 2 : 0, 22));
+        v.setOnClickListener(x -> action.run());
+        v.setLayoutParams(lp(ui.px(44), ui.px(44), 0));
+        return v;
+    }
+
+    /** A short message at the bottom of the screen. */
+    private void notice(String message) {
+        TextView t = text(message, 14, ui.medium, ui.ink);
+        t.setBackground(shape(ui.surface, ui.line, ui.eink ? 2 : 1, 14));
+        t.setPadding(ui.px(16), ui.px(12), ui.px(16), ui.px(12));
+        if (!ui.eink) t.setElevation(ui.px(8));
+        t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        p.setMargins(ui.px(16), 0, ui.px(16), ui.px(ui.eink ? 78 : 24));
+        root.addView(t, p);
+        root.postDelayed(() -> root.removeView(t), 2600);
     }
 
     private static LinearLayout.LayoutParams lp(int w, int h, float weight) { return new LinearLayout.LayoutParams(w, h, weight); }
@@ -262,22 +309,30 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
-    private void header(String title, String action, Runnable run) {
+    private void header(boolean sub, String title) {
         LinearLayout h = box(false);
-        h.addView(text(title, 24, ui.bold, ui.ink), lp(0, -2, 1));
-        h.addView(button(action, false, run));
+        if (sub) h.addView(round(R.drawable.back, "Back", true, this::back));
+        else {
+            ImageView logo = new ImageView(this);
+            logo.setImageResource(R.drawable.logo);
+            h.addView(logo, lp(ui.px(44), ui.px(44), 0));
+        }
+        TextView t = text(title, sub ? 22 : 30, ui.bold, ui.ink);
+        t.setPadding(ui.px(sub ? 14 : 8), 0, ui.px(8), 0);
+        h.addView(t, lp(0, -2, 1));
+        if (!sub) h.addView(round(R.drawable.gear, "Settings", true, () -> { settings = true; page = 0; show(); }));
         blocks.add(h);
     }
 
     private void overview() {
         LocalDate today = LocalDate.now(), first = store.firstDay();
-        header("Hitaru", "Settings", () -> { settings = true; page = 0; show(); });
+        header(false, "Hitaru");
         if (!store.allowed()) blocks.add(accessCard());
         if (store.serverFailed) blocks.add(text("Mimizuku is not reachable. Its last known time is shown.", 14, ui.regular, ui.ink2));
 
         LinearLayout now = card(null);
         now.addView(text("Today", 15, ui.medium, ui.ink2));
-        now.addView(text(Ui.time(store.total(today, today)), 48, ui.bold, ui.ink));
+        now.addView(text(Ui.time(store.total(today, today)), 44, ui.bold, ui.ink));
         int streak = store.streak();
         now.addView(text(streak == 0 ? "No current streak" : streak == 1 ? "1 day in a row" : streak + " days in a row", 15, ui.regular, ui.ink2));
         double all = store.total(first, today);
@@ -309,7 +364,7 @@ public class MainActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
             } catch (ActivityNotFoundException e) {
-                Toast.makeText(this, "This device has no usage access screen.", Toast.LENGTH_LONG).show();
+                notice("This device has no usage access screen.");
             }
         }), 12);
         if (Build.VERSION.SDK_INT >= 33) {
@@ -323,26 +378,38 @@ public class MainActivity extends Activity {
     private View chartCard(LocalDate today) {
         LinearLayout l = card("Immersion time");
         LinearLayout tabs = box(false);
-        String[] names = {"Days", "Weeks", "Months"};
+        String[] names = {"Week", "Month", "Year"};
         for (int i = 0; i < 3; i++) {
             int r = i;
-            TextView t = button(names[i], range == i, () -> { range = r; show(); });
-            t.setSelected(range == i);
-            LinearLayout.LayoutParams p = lp(0, -2, 1);
+            TextView t = chip(names[i], range == i, () -> { range = r; ago = 0; show(); });
+            LinearLayout.LayoutParams p = lp(-2, -2, 0);
             if (i > 0) p.leftMargin = ui.px(8);
             tabs.addView(t, p);
         }
         space(l, tabs, 10);
 
+        // One calendar period at a time, as in Mimizuku and Terebi.
+        LocalDate start = start(today, ago), end = start(today, ago - 1).minusDays(1);
+        LinearLayout period = box(false);
+        ImageView older = round(R.drawable.back, "Previous " + names[range], false, () -> { ago++; show(); });
+        ImageView newer = round(R.drawable.next, "Next " + names[range], false, () -> { ago--; show(); });
+        enable(older, start.isAfter(store.firstDay()));
+        enable(newer, ago > 0);
+        TextView title = text(range == 0 ? start.format(SHORT) + " – " + end.format(SHORT) : range == 1 ? start.format(MONTH) : String.valueOf(start.getYear()), 16, ui.medium, ui.ink2);
+        title.setGravity(Gravity.CENTER);
+        period.addView(older);
+        period.addView(title, lp(0, -2, 1));
+        period.addView(newer);
+        space(l, period, 6);
+
         List<LocalDate[]> periods = new ArrayList<>();
         List<double[]> values = new ArrayList<>();
         List<String> labels = new ArrayList<>();
-        int n = range == 0 ? 7 : range == 1 ? 8 : 12;
-        for (int i = n - 1; i >= 0; i--) {
-            LocalDate from, to;
-            if (range == 0) { from = to = today.minusDays(i); labels.add(from.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH))); }
-            else if (range == 1) { from = Store.monday(today).minusWeeks(i); to = from.plusDays(6); labels.add(from.format(DateTimeFormatter.ofPattern("M/d", Locale.ENGLISH))); }
-            else { from = today.withDayOfMonth(1).minusMonths(i); to = from.plusMonths(1).minusDays(1); labels.add(from.format(DateTimeFormatter.ofPattern("MMMMM", Locale.ENGLISH))); }
+        for (LocalDate from = start, to; !from.isAfter(end); from = to.plusDays(1)) {
+            to = range == 0 ? from : range == 1 ? Store.monday(from).plusDays(6) : from.plusMonths(1).minusDays(1);
+            if (to.isAfter(end)) to = end;
+            labels.add(range == 0 ? from.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) : range == 2 ? from.format(DateTimeFormatter.ofPattern("MMMMM", Locale.ENGLISH))
+                    : from.equals(to) ? String.valueOf(from.getDayOfMonth()) : from.getDayOfMonth() + "–" + to.getDayOfMonth());
             periods.add(new LocalDate[] {from, to});
             double[] v = new double[7];
             for (Map.Entry<String, Double> e : store.between(from, to).entrySet()) v[store.slot(e.getKey())] += e.getValue();
@@ -350,24 +417,35 @@ public class MainActivity extends Activity {
         }
         LinearLayout detail = box(true);
         java.util.function.IntConsumer select = i -> {
-            LocalDate from = periods.get(i)[0], to = periods.get(i)[1];
+            // Without a selected column, the whole period.
+            LocalDate from = i < 0 ? start : periods.get(i)[0], to = i < 0 ? end : periods.get(i)[1];
             Map<String, Double> times = store.between(from, to);
             detail.removeAllViews();
             LinearLayout head = box(false);
-            String name = range == 0 ? i == n - 1 ? "Today" : from.format(DAY) : range == 1 ? from.format(SHORT) + " – " + to.format(SHORT) : from.format(MONTH);
+            String name = i < 0 ? "Total" : from.equals(today) && to.equals(today) ? "Today" : range == 0 ? from.format(DAY) : range == 1 ? from.format(SHORT) + " – " + to.format(SHORT) : from.format(MONTH);
             head.addView(text(name, 15, ui.bold, ui.ink), lp(0, -2, 1));
             head.addView(text(Ui.time(times.values().stream().mapToDouble(x -> x).sum()), 15, ui.bold, ui.ink));
             detail.addView(head);
             rows(detail, times);
         };
-        Bars bars = new Bars(this, ui, values, labels, n - 1, select);
-        bars.setContentDescription("Immersion time per period. The selected period is listed below.");
-        LinearLayout.LayoutParams p = lp(-1, ui.px(190), 0);
-        p.topMargin = ui.px(14);
+        Bars bars = new Bars(this, ui, values, labels, -1, select);
+        bars.setContentDescription("Immersion time per period. The selected column is listed below.");
+        LinearLayout.LayoutParams p = lp(-1, ui.px(ui.eink ? 150 : 190), 0);
+        p.topMargin = ui.px(6);
         l.addView(bars, p);
-        select.accept(n - 1);
+        select.accept(-1);
         space(l, detail, 12);
         return l;
+    }
+
+    /** The first day of the week, month, or year, `back` before the current one. */
+    private LocalDate start(LocalDate today, int back) {
+        return range == 0 ? Store.monday(today).minusWeeks(back) : range == 1 ? today.withDayOfMonth(1).minusMonths(back) : today.withDayOfYear(1).minusYears(back);
+    }
+
+    private void enable(View v, boolean on) {
+        v.setEnabled(on);
+        v.setAlpha(on ? 1 : ui.eink ? 0 : .3f);
     }
 
     private View calendarCard(LocalDate today) {
@@ -396,54 +474,106 @@ public class MainActivity extends Activity {
     }
 
     private void settingsScreen() {
-        header("Settings", "Done", this::back);
+        header(true, "Settings");
 
-        LinearLayout look = card(null);
-        look.addView(toggle("E-ink mode", store.eink(), on -> {
+        blocks.add(group("Display", toggle("E-ink mode", "Black on white, patterns instead of colors, and pages instead of scrolling.", store.eink(), on -> {
+            saveFields();
             store.prefs.edit().putBoolean("eink", on).apply();
             recreate();
-        }));
-        look.addView(text("Black on white, patterns instead of colors, and pages instead of scrolling.", 14, ui.regular, ui.ink2));
-        blocks.add(look);
+        })));
 
-        LinearLayout mimizuku = card("Mimizuku address");
-        space(mimizuku, text("The listening time comes from the Mimizuku server, with the YouTube time it reads from the browser. Leave it empty to count the Mimizuku app like the others.", 14, ui.regular, ui.ink2), 4);
-        EditText url = field(store.server(), "https://…");
-        space(mimizuku, url, 10);
-        space(mimizuku, button("Save", true, () -> {
-            store.setServer(url.getText().toString());
-            back();
-        }), 10);
-        blocks.add(mimizuku);
+        url = field(store.server(), "https://…");
+        blocks.add(group("Mimizuku", setting("Address", "The listening time comes from the Mimizuku server, with the YouTube time it reads from the browser. Leave it empty to count the Mimizuku app like the others.", url)));
 
-        LinearLayout devices = card("Other devices");
-        List<Store.Device> others = store.otherDevices();
-        space(devices, text(others.isEmpty() ? "A computer can add up the time of several devices. Type the sync code that its hub shows. On the same Wi-Fi, the address can stay empty."
-                : "Their time is included in all figures.", 14, ui.regular, ui.ink2), 4);
-        for (Store.Device d : others) {
-            LinearLayout row = box(false);
-            TextView name = text(d.name, 15, ui.regular, ui.ink);
-            name.setPadding(0, 0, ui.px(10), 0);
-            row.addView(name, lp(0, -2, 1));
-            row.addView(text(new java.text.SimpleDateFormat("MMM d, HH:mm", Locale.ENGLISH).format(new Date(d.at)), 15, ui.medium, ui.ink));
-            space(devices, row, 9);
-        }
-        EditText code = field(store.code(), "Sync code"), address = field(store.addresses(), "Address of the computer (optional)");
-        space(devices, code, 10);
-        space(devices, address, 8);
-        space(devices, button("Save", true, () -> {
-            store.setComputer(code.getText().toString(), address.getText().toString());
-            back();
-        }), 10);
-        blocks.add(devices);
+        List<View> devices = new ArrayList<>();
+        code = field(store.code(), "xxxx-xxxx-xxxx");
+        address = field(store.addresses(), "Optional");
+        devices.add(setting("Sync code", "Shown by the hub on the computer, which adds up the time of several devices.", code));
+        devices.add(setting("Address of the computer", "Can stay empty on the same Wi-Fi.", address));
+        for (Store.Device d : store.otherDevices())
+            devices.add(row(d.name, "Last synchronized " + new java.text.SimpleDateFormat("MMM d, HH:mm", Locale.ENGLISH).format(new Date(d.at)), null));
+        blocks.add(group("Other Devices", devices.toArray(new View[0])));
 
-        blocks.add(text("Tracked apps", 16, ui.bold, ui.ink));
         List<Map.Entry<String, String>> apps = new ArrayList<>(store.launcherApps().entrySet());
+        apps.removeIf(a -> store.fromServer(a.getKey()));
         apps.sort(Comparator.comparing(a -> !store.isTracked(a.getKey()))); // stable: tracked first, then by name
-        for (Map.Entry<String, String> a : apps) {
-            if (store.fromServer(a.getKey())) continue;
-            blocks.add(toggle(a.getValue(), store.isTracked(a.getKey()), on -> new Thread(() -> store.track(a.getKey(), a.getValue(), on)).start()));
+        // On e-ink a card cannot be cut by a page, so the list is made of several.
+        int size = ui.eink ? 6 : Math.max(1, apps.size());
+        for (int i = 0; i < apps.size(); i += size) {
+            List<View> rows = new ArrayList<>();
+            for (Map.Entry<String, String> a : apps.subList(i, Math.min(apps.size(), i + size)))
+                rows.add(toggle(a.getValue(), null, store.isTracked(a.getKey()), on -> new Thread(() -> store.track(a.getKey(), a.getValue(), on)).start()));
+            blocks.add(group(i == 0 ? "Tracked Apps" : null, rows.toArray(new View[0])));
         }
+    }
+
+    private EditText url, code, address;
+
+    /** The fields are saved as soon as they are left, without a button. */
+    private boolean saveFields() {
+        if (url == null) return false;
+        String server = store.server(), before = store.code() + " " + store.addresses();
+        store.setServer(url.getText().toString());
+        if (!(code.getText().toString().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "") + " " + address.getText().toString().trim()).equals(before))
+            store.setComputer(code.getText().toString(), address.getText().toString());
+        boolean changed = !server.equals(store.server()) || !before.equals(store.code() + " " + store.addresses());
+        if (changed) sync();
+        return changed;
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        saveFields();
+    }
+
+    /** A title, and its rows on one card. */
+    private View group(String title, View... rows) {
+        LinearLayout l = box(true);
+        if (title != null) {
+            TextView t = text(title, 17, ui.bold, ui.ink);
+            t.setPadding(0, ui.px(10), 0, ui.px(10));
+            l.addView(t);
+        }
+        LinearLayout card = box(true);
+        card.setBackground(shape(ui.surface, ui.line, ui.eink ? 2 : 0, 14));
+        for (int i = 0; i < rows.length; i++) {
+            if (i > 0) {
+                View rule = new View(this);
+                rule.setBackgroundColor(ui.line);
+                card.addView(rule, lp(-1, Math.max(1, ui.px(1)), 0));
+            }
+            card.addView(rows[i]);
+        }
+        l.addView(card, lp(-1, -2, 0));
+        return l;
+    }
+
+    private LinearLayout row(String title, String detail, View control) {
+        LinearLayout l = box(false), words = box(true);
+        l.setPadding(ui.px(18), ui.px(13), ui.px(18), ui.px(13));
+        words.addView(text(title, 15, ui.medium, ui.ink));
+        if (detail != null) {
+            TextView d = text(detail, 13, ui.regular, ui.ink2);
+            d.setPadding(0, ui.px(2), 0, 0);
+            words.addView(d);
+        }
+        l.addView(words, lp(0, -2, 1));
+        if (control != null) {
+            LinearLayout.LayoutParams p = lp(-2, -2, 0);
+            p.leftMargin = ui.px(16);
+            l.addView(control, p);
+        }
+        return l;
+    }
+
+    /** A row with its field below the words. */
+    private View setting(String title, String detail, EditText field) {
+        LinearLayout l = row(title, detail, null);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.getChildAt(0).setLayoutParams(lp(-1, -2, 0));
+        field.setContentDescription(title);
+        space(l, field, 9);
+        return l;
     }
 
     private EditText field(String value, String hint) {
@@ -457,21 +587,21 @@ public class MainActivity extends Activity {
         e.setTextSize(15);
         e.setTextColor(ui.ink);
         e.setHintTextColor(ui.ink2);
-        e.setBackground(shape(ui.surface, ui.line, ui.eink ? 1.5f : 1, 10));
-        e.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
+        e.setBackground(shape(ui.eink ? ui.bg : ui.sunk, ui.line, ui.eink ? 2 : 0, 10));
+        e.setPadding(ui.px(13), 0, ui.px(13), 0);
+        e.setMinHeight(ui.px(44));
+        e.setOnFocusChangeListener((v, in) -> { if (!in && saveFields()) notice("Saved"); });
+        e.setOnEditorActionListener((v, a, k) -> { if (saveFields()) notice("Saved"); return false; });
         return e;
     }
 
-    private View toggle(String label, boolean on, java.util.function.Consumer<Boolean> change) {
-        CheckBox b = new CheckBox(this);
-        b.setText(label);
-        b.setTextSize(ui.eink ? 17.5f : 16);
-        b.setTypeface(ui.regular);
-        b.setTextColor(ui.ink);
-        if (ui.eink) b.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.BLACK));
-        b.setPadding(ui.px(8), ui.px(6), 0, ui.px(6));
-        b.setChecked(on);
-        b.setOnCheckedChangeListener((v, now) -> change.accept(now));
-        return b;
+    private View toggle(String label, String detail, boolean on, java.util.function.Consumer<Boolean> change) {
+        Toggle t = new Toggle(this, ui, on);
+        LinearLayout l = row(label, detail, t);
+        l.setMinimumHeight(ui.px(52));
+        t.setContentDescription(label);
+        t.setOnCheckedChangeListener((v, now) -> change.accept(now));
+        l.setOnClickListener(v -> t.toggle());
+        return l;
     }
 }

@@ -4,7 +4,7 @@
 
 <p align="center"><b>See how much time you spend in Japanese.</b></p>
 
-Hitaru is a small Android app that adds up your immersion time. It counts the apps you read, watch, and listen in, without a timer to start or stop, and shows the time per day, week, and month.
+Hitaru is a small Android app that adds up your immersion time. It counts the apps you read, watch, and listen in, without a timer to start or stop, and shows the time per week, month, and year.
 
 It is named after 浸る (*hitaru*), to soak or to be immersed. It works with any app. [Mimizuku](https://github.com/equipedenuit/mimizuku), [Terebi](https://github.com/equipedenuit/terebi), and Chimahon are recognized from the start.
 
@@ -14,11 +14,11 @@ It is named after 浸る (*hitaru*), to soak or to be immersed. It works with an
 
 <p align="center">
   <img src="docs/screenshots/today.jpg" alt="Time of the day, averages, and time per app" width="300">
-  <img src="docs/screenshots/calendar.jpg" alt="Weeks and calendar" width="300">
+  <img src="docs/screenshots/calendar.jpg" alt="One month and the calendar" width="300">
 </p>
 
 - **Nothing to start.** Android already records how long each app is on the screen. Hitaru reads it for the apps you choose.
-- **Days, weeks, and months.** Touch a column to see the time of each app. The calendar shows which days had some Japanese.
+- **Weeks, months, and years.** Go back to any period, and touch a column to see the time of each app. The calendar shows which days had some Japanese.
 - **Time from before the app.** Hitaru also takes the older weekly, monthly, and yearly totals that Android kept.
 - **Lookups count.** Time in [Fukidashi](https://github.com/equipedenuit/fukidashi) goes to the app you are reading in.
 
@@ -54,7 +54,7 @@ It is named after 浸る (*hitaru*), to soak or to be immersed. It works with an
 
 ### 3. Choose the apps
 
-1. Press **Settings**, and check the apps to count under **Tracked apps**.
+1. Open the settings with the gear button, and turn on the apps to count under **Tracked Apps**.
 2. If you use Mimizuku, enter the address of its server. Its own statistics are then used, which also include listening with the screen off.
 
 ### 4. Add up several devices (optional)
@@ -62,7 +62,7 @@ It is named after 浸る (*hitaru*), to soak or to be immersed. It works with an
 1. On the computer, download this repository, and open a terminal in its folder.
 2. Run `python3 hub/hub.py --code`. It shows your sync code.
 3. Run `python3 hub/hub.py`, and leave it open. To start it with the computer instead, see [Notes for developers](docs/DEVELOPMENT.md).
-4. On each device, connect to the same Wi-Fi, open **Settings** in Hitaru, type the sync code under **Other devices**, and press **Save**.
+4. On each device, connect to the same Wi-Fi, open the settings of Hitaru, and type the sync code under **Other Devices**.
 
 Away from home, a device can reach the computer through [Tailscale](https://tailscale.com). Enter the Tailscale address of the computer and the port, such as `100.64.0.1:8797`.
 
@@ -85,7 +85,7 @@ Keep in mind:
 
 | Problem | Solution |
 |---|---|
-| The time stays at 0 | Check that usage access is allowed, and that the app is checked in the settings. |
+| The time stays at 0 | Check that usage access is allowed, and that the app is turned on in the settings. |
 | Mimizuku is not reachable | Check the address in the settings, and the connection to the server. |
 | Another device is missing | Open Hitaru on that device first, and then on this one. Check that both use the same sync code. |
 | The computer is not found | Enter its address and the port in the settings, such as `192.168.1.20:8797`. |

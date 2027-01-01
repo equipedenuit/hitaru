@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 
 /** Colors, type, and words shared by the screens and the charts. The colors are those of Mimizuku, Terebi, and Fukidashi. */
 final class Ui {
+    static final android.animation.TimeInterpolator EASE = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1);
     final boolean eink;
     final float dp;
     final int bg, surface, sunk, off, ink, ink2, line, accent, onAccent, tint, onTint;
@@ -14,7 +15,7 @@ final class Ui {
     final int[] series;
     /** From little to much time. */
     final int[] ramp;
-    final Typeface regular, medium, bold;
+    final Typeface regular, medium, bold, japanese;
 
     Ui(Context c, boolean eink) {
         this.eink = eink;
@@ -39,6 +40,7 @@ final class Ui {
         regular = face(c, 400);
         medium = face(c, 600);
         bold = face(c, 700);
+        japanese = Typeface.createFromAsset(c.getAssets(), "Shippori.ttf"); // only 浸る
     }
 
     private static Typeface face(Context c, int weight) {

@@ -53,6 +53,7 @@ def clean(d):
                  for k, x in d.get("days", {}).items() if day.match(k)},
         "past": [{"source": str(p["source"]), "from": int(p["from"]), "to": int(p["to"]), "seconds": float(p["seconds"])}
                  for p in d.get("past", [])],
+        "off": [str(s) for s in d.get("off", [])],  # not tracked there any more: kept, but not shown
         "names": {str(k): str(v)[:60] for k, v in d.get("names", {}).items()},
     }
 
@@ -66,7 +67,7 @@ def merge(old, new):
     known = {p["source"] for p in old.get("past", [])}
     return {"name": new["name"], "at": int(time.time() * 1000), "days": days,
             "past": old.get("past", []) + [p for p in new["past"] if p["source"] not in known],
-            "names": {**old.get("names", {}), **new["names"]}}
+            "off": new["off"], "names": {**old.get("names", {}), **new["names"]}}
 
 
 def computer():
@@ -79,7 +80,7 @@ def computer():
     except sqlite3.Error as e:
         print("Terebi log:", e, flush=True)
         return None
-    return {"name": "Computer", "at": int(time.time() * 1000), "days": days, "past": [], "names": {TEREBI: "Terebi"}}
+    return {"name": "Computer", "at": int(time.time() * 1000), "days": days, "past": [], "off": [], "names": {TEREBI: "Terebi"}}
 
 
 def sync(device, sent):

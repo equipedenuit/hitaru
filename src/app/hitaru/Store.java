@@ -54,6 +54,8 @@ final class Store {
         /** day (YYYY-MM-DD) to source to seconds */
         final TreeMap<String, Map<String, Double>> days = new TreeMap<>();
         final List<Past> past = new ArrayList<>();
+        /** Apps that are not tracked on this device any more: their time is kept, but it is not shown. */
+        Set<String> off = new HashSet<>();
 
         void read(JSONObject o) throws JSONException {
             name = o.optString("name");
@@ -66,6 +68,8 @@ final class Store {
                 for (Iterator<String> j = d.keys(); j.hasNext(); ) { String k = j.next(); m.put(k, d.getDouble(k)); }
                 days.put(day, m);
             }
+            JSONArray a = o.optJSONArray("off");
+            for (int i = 0; a != null && i < a.length(); i++) off.add(a.getString(i));
             JSONArray p = o.optJSONArray("past");
             for (int i = 0; p != null && i < p.length(); i++) {
                 JSONObject e = p.getJSONObject(i);
@@ -82,7 +86,7 @@ final class Store {
             }
             JSONArray p = new JSONArray();
             for (Past e : past) p.put(new JSONObject().put("source", e.source).put("from", e.from).put("to", e.to).put("seconds", Math.round(e.seconds)));
-            return new JSONObject().put("name", name).put("at", at).put("days", all).put("past", p);
+            return new JSONObject().put("name", name).put("at", at).put("days", all).put("past", p).put("off", new JSONArray(off));
         }
     }
 
@@ -114,9 +118,22 @@ final class Store {
             readOthers(new JSONObject(prefs.getString("others", "{}")));
         } catch (JSONException e) { /* comes back with the next sync */ }
         for (String p : prefs.getString("tracked", "").split("\n")) if (!p.isEmpty()) tracked.add(p);
+        findOff();
+    }
+
+    /** What was counted for apps that are turned off now. */
+    private void findOff() {
+        Set<String> off = new HashSet<>();
+        for (Map<String, Double> d : days.values()) off.addAll(d.keySet());
+        for (Past p : own.past) off.add(p.source);
+        off.removeAll(tracked);
+        off.removeAll(Arrays.asList(MIMIZUKU, YOUTUBE));
+        if (!server().isEmpty()) off.remove(MIMIZUKU_APP);
+        own.off = off;
     }
 
     private synchronized void save() {
+        findOff();
         try {
             JSONObject o = own.write();
             prefs.edit().putString("days", o.getJSONObject("days").toString()).putString("past", o.getJSONArray("past").toString())
@@ -490,10 +507,11 @@ final class Store {
 
     private static void add(Map<String, Double> out, Device device, LocalDate from, LocalDate to) {
         for (Map<String, Double> d : device.days.subMap(from.toString(), true, to.toString(), true).values())
-            for (Map.Entry<String, Double> s : d.entrySet()) out.merge(s.getKey(), s.getValue(), Double::sum);
+            for (Map.Entry<String, Double> s : d.entrySet()) if (!device.off.contains(s.getKey())) out.merge(s.getKey(), s.getValue(), Double::sum);
         long days = to.toEpochDay() - from.toEpochDay() + 1;
         ZoneId zone = ZoneId.systemDefault();
         for (Past p : device.past) {
+            if (device.off.contains(p.source)) continue;
             // A past total only shows in a period about as long as its own: never on a day of the calendar.
             long length = (p.to - p.from) / 86400_000L;
             LocalDate middle = Instant.ofEpochMilli(p.from / 2 + p.to / 2).atZone(zone).toLocalDate();
@@ -514,13 +532,14 @@ final class Store {
         for (Device device : all) {
             for (Map.Entry<String, Map<String, Double>> d : device.days.entrySet()) {
                 double s = 0;
-                for (double v : d.getValue().values()) s += v;
+                for (Map.Entry<String, Double> v : d.getValue().entrySet()) if (!device.off.contains(v.getKey())) s += v.getValue();
                 if (s < 1) continue;
                 LocalDate day = LocalDate.parse(d.getKey());
                 if (day.isBefore(first)) first = day;
                 break;
             }
             for (Past p : device.past) {
+                if (device.off.contains(p.source)) continue;
                 LocalDate day = Instant.ofEpochMilli(p.from).atZone(ZoneId.systemDefault()).toLocalDate();
                 if (day.isBefore(first)) first = day;
             }

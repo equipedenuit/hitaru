@@ -13,7 +13,7 @@ It is named after 浸る (*hitaru*), to soak or to be immersed. It works with an
 ### Follow the time
 
 <p align="center">
-  <img src="docs/screenshots/today.jpg" alt="Time of the day, averages, and time per app" width="300">
+  <img src="docs/screenshots/today.jpg" alt="Time of the day, and statistics of the week" width="300">
   <img src="docs/screenshots/calendar.jpg" alt="One month and the calendar" width="300">
 </p>
 
@@ -54,7 +54,7 @@ It is named after 浸る (*hitaru*), to soak or to be immersed. It works with an
 
 ### 3. Choose the apps
 
-1. Open the settings with the gear button, and turn on the apps to count under **Tracked Apps**.
+1. Open the settings with the gear button, and turn on the apps to count under **Tracked Apps**. The time of an app that is turned off leaves the totals, and comes back when the app is turned on again.
 2. If you use Mimizuku, enter the address of its server. Its own statistics are then used, which also include listening with the screen off.
 
 ### 4. Add up several devices (optional)
@@ -94,4 +94,4 @@ To build the app or change it, see [Notes for developers](docs/DEVELOPMENT.md).
 
 ## Credits and license
 
-Hitaru is licensed under **GPL-3.0**. The idea of an immersion tracker comes from [Mikan](https://chromewebstore.google.com/detail/kmjcmgkhjajkhgphmjgocgfdgnooojfc), a browser extension for YouTube; Hitaru shares none of its code or artwork. The app icon is the [温泉に入るカピバラ illustration](https://www.irasutoya.com/2016/05/blog-post_31.html) by いらすとや (Irasutoya), used under [its terms of use](https://www.irasutoya.com/p/terms.html); its copyright stays with the author. The font is [Instrument Sans](https://github.com/Instrument/instrument-sans), under the SIL Open Font License.
+Hitaru is licensed under **GPL-3.0**. The idea of an immersion tracker comes from [Mikan](https://chromewebstore.google.com/detail/kmjcmgkhjajkhgphmjgocgfdgnooojfc), a browser extension for YouTube; Hitaru shares none of its code or artwork. The app icon is the [温泉に入るカピバラ illustration](https://www.irasutoya.com/2016/05/blog-post_31.html) by いらすとや (Irasutoya), used under [its terms of use](https://www.irasutoya.com/p/terms.html); its copyright stays with the author. The design follows [Obi](https://github.com/equipedenuit/obi), shared with Mimizuku, Terebi, and Fukidashi. The fonts are [Instrument Sans](https://github.com/Instrument/instrument-sans) and [Shippori Mincho](https://github.com/fontdasu/ShipporiMincho), both under the SIL Open Font License.

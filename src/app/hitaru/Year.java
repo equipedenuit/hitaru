@@ -43,7 +43,7 @@ final class Year extends View {
         float cell = cell();
         LocalDate today = LocalDate.now(), monday = first();
         p.setTypeface(ui.regular);
-        p.setTextSize(ui.px(12));
+        p.setTextSize(ui.px(11.5f));
         p.setStyle(Paint.Style.FILL);
         p.setColor(ui.ink2);
         String[] names = {"Mon", "", "Wed", "", "Fri", "", ""};
@@ -82,7 +82,7 @@ final class Year extends View {
         float m = ui.px(ui.eink ? 2.5f : 1.5f), r = ui.px(ui.eink ? 2 : 4);
         if (!ui.eink) {
             p.setStyle(Paint.Style.FILL);
-            p.setColor(level == 0 ? ui.sunk : ui.ramp[level - 1]);
+            p.setColor(level == 0 ? ui.surface : ui.ramp[level - 1]);
             g.drawRoundRect(x + m, y + m, x + cell - m, y + cell - m, r, r, p);
             return;
         }

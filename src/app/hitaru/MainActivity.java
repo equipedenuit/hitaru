@@ -27,11 +27,14 @@ public class MainActivity extends Activity {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH),
             SHORT = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH), MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
 
+    /** One change after the other, so that two quick touches end as the switch shows. */
+    private static final java.util.concurrent.Executor tracking = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Store store;
     private Ui ui;
     private FrameLayout root;
     private boolean settings;
-    private int range, ago, page, pages = 1;
+    private int range, ago, page, pages = 1, home; // home: how far the first screen was scrolled
+    private boolean rise;
     /** The blocks of the screen, from top to bottom. */
     private final List<View> blocks = new ArrayList<>();
 
@@ -80,6 +83,7 @@ public class MainActivity extends Activity {
     private void back() {
         if (!settings) { finish(); return; }
         boolean saved = saveFields();
+        turnTo(-1);
         url = null; // the fields go away
         settings = false;
         page = 0;
@@ -124,7 +128,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView button(String label, boolean main, Runnable action) {
-        TextView t = text(label, 14.5f, ui.medium, main ? ui.onAccent : ui.ink);
+        TextView t = text(label, 15, ui.medium, main ? ui.onAccent : ui.ink);
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(ui.px(44));
         t.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(8));
@@ -133,13 +137,13 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** A filter: tinted when it is the chosen one. It sits on a card, so the others are one step darker than the card. */
+    /** A filter: tinted when it is the chosen one. */
     private TextView chip(String label, boolean chosen, Runnable action) {
         TextView t = text(label, 14, ui.medium, chosen ? ui.onTint : ui.ink);
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(ui.px(36));
         t.setPadding(ui.px(15), ui.px(6), ui.px(15), ui.px(6));
-        t.setBackground(shape(chosen ? ui.tint : ui.sunk, ui.line, ui.eink ? 2 : 0, 18));
+        t.setBackground(shape(chosen ? ui.tint : ui.surface, ui.line, ui.eink ? 2 : 0, 18));
         t.setSelected(chosen);
         t.setOnClickListener(v -> action.run());
         return t;
@@ -206,15 +210,27 @@ public class MainActivity extends Activity {
         list.removeIf(e -> e.getValue() < 1);
         list.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
         for (Map.Entry<String, Double> e : list) {
+            if (into.getChildCount() > 0) into.addView(rule(), lp(-1, Math.max(1, ui.px(1)), 0));
             LinearLayout row = box(false);
+            row.setPadding(ui.px(18), ui.px(13), ui.px(18), ui.px(13));
             row.addView(swatch(store.slot(e.getKey())));
-            TextView name = text(store.name(e.getKey()), 15, ui.regular, ui.ink);
-            name.setPadding(ui.px(10), 0, ui.px(10), 0);
+            TextView name = text(store.name(e.getKey()), 15, ui.medium, ui.ink);
+            name.setPadding(ui.px(12), 0, ui.px(12), 0);
             row.addView(name, lp(0, -2, 1));
-            row.addView(text(Ui.time(e.getValue()), 15, ui.medium, ui.ink));
-            space(into, row, 9);
+            row.addView(text(Ui.time(e.getValue()), 15, ui.bold, ui.ink));
+            into.addView(row);
         }
-        if (list.isEmpty()) space(into, text("No immersion time.", 15, ui.regular, ui.ink2), 9);
+        if (list.isEmpty()) {
+            TextView none = text("No immersion", 15, ui.regular, ui.ink2);
+            none.setPadding(ui.px(18), ui.px(13), ui.px(18), ui.px(13));
+            into.addView(none);
+        }
+    }
+
+    private View rule() {
+        View rule = new View(this);
+        rule.setBackgroundColor(ui.line);
+        return rule;
     }
 
     // ---------- screens ----------
@@ -230,19 +246,49 @@ public class MainActivity extends Activity {
             return;
         }
         LinearLayout column = column();
-        for (View b : blocks) space(column, b, column.getChildCount() == 0 ? 0 : 12);
+        for (View b : blocks) place(column, b);
         ScrollView s = new ScrollView(this);
         s.setVerticalScrollBarEnabled(false);
         s.addView(column);
         root.addView(s);
-        s.post(() -> s.scrollTo(0, scrolled));
+        int top = enter > 0 ? 0 : enter < 0 ? home : scrolled;
+        s.post(() -> s.scrollTo(0, top));
+        if (enter != 0) {
+            s.setAlpha(0);
+            s.setTranslationX(ui.px(28) * enter);
+            s.animate().alpha(1).translationX(0).setDuration(240).setInterpolator(Ui.EASE);
+            enter = 0;
+        }
+    }
+
+    private int enter;
+
+    /** The next screen comes in from the right (1), or from the left on the way back (-1). */
+    private void turnTo(int way) {
+        enter = way;
+        if (way > 0 && root.getChildAt(0) instanceof ScrollView) home = root.getChildAt(0).getScrollY();
     }
 
     private LinearLayout column() {
         LinearLayout l = box(true);
         int side = Math.max(ui.px(16), (getResources().getDisplayMetrics().widthPixels - ui.px(680)) / 2);
-        l.setPadding(side, ui.px(10), side, ui.px(20));
+        l.setPadding(side, ui.px(14), side, ui.px(32));
         return l;
+    }
+
+    /** Sections of a page are 32 apart. The groups of settings have part of that space above their title. */
+    private int gap(View b) { return settings ? 16 : b.getTag() == GROUP ? 22 : 32; }
+    private static final Object GROUP = new Object();
+
+    private void place(LinearLayout column, View b) {
+        space(column, b, column.getChildCount() == 0 ? 0 : b == band || column.getChildCount() == 1 ? 14 : ui.eink ? 18 : column.getChildAt(column.getChildCount() - 1) == band ? 20 : gap(b));
+        if (b != band) return;
+        // The band goes around the whole page, from edge to edge.
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) b.getLayoutParams();
+        p.leftMargin = -column.getPaddingLeft();
+        p.rightMargin = -column.getPaddingRight();
+        column.setClipChildren(false);
+        column.setClipToPadding(false);
     }
 
     /** E-ink: whole blocks on pages, because scrolling smears. */
@@ -255,12 +301,12 @@ public class MainActivity extends Activity {
         for (View b : blocks) {
             if (b.getParent() != null) ((ViewGroup) b.getParent()).removeView(b);
             if (column == null) all.add(column = column());
-            space(column, b, column.getChildCount() == 0 ? 0 : 12);
+            place(column, b);
             column.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), 0);
             if (column.getMeasuredHeight() > h - bar && column.getChildCount() > 1) {
                 column.removeView(b);
                 all.add(column = column());
-                space(column, b, 0);
+                place(column, b);
             }
         }
         pages = all.size();
@@ -320,7 +366,7 @@ public class MainActivity extends Activity {
         TextView t = text(title, sub ? 22 : 30, ui.bold, ui.ink);
         t.setPadding(ui.px(sub ? 14 : 8), 0, ui.px(8), 0);
         h.addView(t, lp(0, -2, 1));
-        if (!sub) h.addView(round(R.drawable.gear, "Settings", true, () -> { settings = true; page = 0; show(); }));
+        if (!sub) h.addView(round(R.drawable.gear, "Settings", true, () -> { turnTo(1); settings = true; page = 0; show(); }));
         blocks.add(h);
     }
 
@@ -330,31 +376,55 @@ public class MainActivity extends Activity {
         if (!store.allowed()) blocks.add(accessCard());
         if (store.serverFailed) blocks.add(text("Mimizuku is not reachable. Its last known time is shown.", 14, ui.regular, ui.ink2));
 
-        LinearLayout now = card(null);
-        now.addView(text("Today", 15, ui.medium, ui.ink2));
-        now.addView(text(Ui.time(store.total(today, today)), 44, ui.bold, ui.ink));
         int streak = store.streak();
-        now.addView(text(streak == 0 ? "No current streak" : streak == 1 ? "1 day in a row" : streak + " days in a row", 15, ui.regular, ui.ink2));
-        double all = store.total(first, today);
+        band = band(Ui.time(store.total(today, today)), streak == 0 ? "No current streak" : streak == 1 ? "1 day in a row" : streak + " days in a row");
+        blocks.add(band);
+        blocks.add(periodCard(today));
         long days = ChronoUnit.DAYS.between(first, today) + 1, months = ChronoUnit.MONTHS.between(first.withDayOfMonth(1), today) + 1;
-        String[][] figures = {
-                {"This week", Ui.time(store.total(Store.monday(today), today))}, {"This month", Ui.time(store.total(today.withDayOfMonth(1), today))},
-                {"All time", Ui.time(all)}, {"Average per day", Ui.time(all / days)}, {"Average per month", Ui.time(all / months)},
-                {"Since", first.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH))}};
-        int across = getResources().getConfiguration().screenWidthDp >= 600 ? 3 : 2;
-        for (int i = 0; i < figures.length; i += across) {
-            LinearLayout pair = box(false);
-            for (int j = i; j < i + across; j++) {
-                LinearLayout f = box(true);
-                f.addView(text(figures[j][0], 13, ui.regular, ui.ink2));
-                f.addView(text(figures[j][1], 18, ui.medium, ui.ink));
-                pair.addView(f, lp(0, -2, 1));
-            }
-            space(now, pair, 14);
-        }
-        blocks.add(now);
-        blocks.add(chartCard(today));
-        blocks.add(calendarCard(today));
+        double all = store.total(first, today);
+        blocks.add(chartSection());
+        blocks.add(appsSection());
+        blocks.add(calendarSection(today));
+        blocks.add(group("Overall", value("Total", "Since " + first.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)), Ui.time(all)),
+                value("Average per day", null, Ui.time(all / days)), value("Average per month", null, Ui.time(all / months))));
+    }
+
+    /** A row that ends with its figure. */
+    private View value(String title, String detail, String figure) { return row(title, detail, text(figure, 15, ui.bold, ui.ink)); }
+
+    private View band;
+
+    /** The time of today on a band across the page, like the paper band of a Japanese book (帯). The book stands out of it. */
+    private View band(String time, String row) {
+        int side = column().getPaddingLeft();
+        FrameLayout all = new FrameLayout(this);
+        LinearLayout band = box(true);
+        band.setBackgroundColor(ui.accent);
+        band.setGravity(Gravity.CENTER_VERTICAL);
+        band.setPadding(side + ui.px(4), ui.px(12), side + ui.px(104), ui.px(14));
+        band.addView(text("Today", 14, ui.medium, ui.onAccent));
+        TextView t = text(time, 42, ui.bold, ui.onAccent);
+        t.setSingleLine();
+        t.setAutoSizeTextTypeUniformWithConfiguration(24, 44, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        band.addView(t, lp(-1, ui.px(54), 0));
+        band.addView(text(row, 14, ui.regular, ui.onAccent));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL);
+        p.setMargins(0, ui.px(12), 0, ui.px(12));
+        all.addView(band, p);
+        // "To soak in", written from top to bottom.
+        TextView name = text("浸\nる", 38, ui.japanese, ui.ink);
+        name.setTextSize(38);
+        name.setGravity(Gravity.CENTER);
+        name.setLineSpacing(0, .74f);
+        name.setIncludeFontPadding(false);
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        name.setBackground(shape(ui.eink || ui.bg == Color.WHITE ? ui.bg : ui.sunk, ui.line, ui.eink ? 2 : 0, 6));
+        if (!ui.eink) name.setElevation(ui.px(3));
+        FrameLayout.LayoutParams q = new FrameLayout.LayoutParams(ui.px(74), -1, Gravity.END);
+        q.setMargins(0, ui.px(2), side + ui.px(8), ui.px(2));
+        all.addView(name, q);
+        all.setClipChildren(false);
+        return all;
     }
 
     private View accessCard() {
@@ -375,67 +445,161 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private View chartCard(LocalDate today) {
-        LinearLayout l = card("Immersion time");
+    // What the chosen period holds, shared by the sections about it.
+    private LocalDate start, end, last;
+    private final List<LocalDate[]> periods = new ArrayList<>();
+    private LinearLayout apps;
+
+    /** The period, then its four figures: the same page as the statistics of Mimizuku and Terebi. */
+    private View periodCard(LocalDate today) {
+        LinearLayout l = box(true);
         LinearLayout tabs = box(false);
         String[] names = {"Week", "Month", "Year"};
         for (int i = 0; i < 3; i++) {
             int r = i;
-            TextView t = chip(names[i], range == i, () -> { range = r; ago = 0; show(); });
+            TextView t = chip(names[i], range == i, () -> { range = r; ago = 0; rise = true; show(); });
             LinearLayout.LayoutParams p = lp(-2, -2, 0);
             if (i > 0) p.leftMargin = ui.px(8);
             tabs.addView(t, p);
         }
-        space(l, tabs, 10);
+        l.addView(tabs);
 
         // One calendar period at a time, as in Mimizuku and Terebi.
-        LocalDate start = start(today, ago), end = start(today, ago - 1).minusDays(1);
+        start = start(today, ago);
+        end = start(today, ago - 1).minusDays(1);
+        last = end.isAfter(today) ? today : end;
         LinearLayout period = box(false);
-        ImageView older = round(R.drawable.back, "Previous " + names[range], false, () -> { ago++; show(); });
-        ImageView newer = round(R.drawable.next, "Next " + names[range], false, () -> { ago--; show(); });
+        ImageView older = round(R.drawable.back, "Previous " + names[range], false, () -> { ago++; rise = true; show(); });
+        ImageView newer = round(R.drawable.next, "Next " + names[range], false, () -> { ago--; rise = true; show(); });
         enable(older, start.isAfter(store.firstDay()));
         enable(newer, ago > 0);
-        TextView title = text(range == 0 ? start.format(SHORT) + " – " + end.format(SHORT) : range == 1 ? start.format(MONTH) : String.valueOf(start.getYear()), 16, ui.medium, ui.ink2);
+        TextView title = text(range == 0 ? start.format(SHORT) + " – " + end.format(start.getMonth() == end.getMonth() ? DateTimeFormatter.ofPattern("d") : SHORT)
+                : range == 1 ? start.format(MONTH) : String.valueOf(start.getYear()), 16, ui.medium, ui.ink2);
         title.setGravity(Gravity.CENTER);
         period.addView(older);
         period.addView(title, lp(0, -2, 1));
         period.addView(newer);
-        space(l, period, 6);
+        space(l, period, 14);
+        LinearLayout.LayoutParams wide = (LinearLayout.LayoutParams) period.getLayoutParams();
+        wide.leftMargin = wide.rightMargin = -ui.px(12);
 
-        List<LocalDate[]> periods = new ArrayList<>();
+        double all = store.total(start, last), most = 0;
+        int active = 0;
+        LocalDate longest = null, from = start.isBefore(store.firstDay()) ? store.firstDay() : start;
+        for (LocalDate d = from; !d.isAfter(last); d = d.plusDays(1)) {
+            double s = store.total(d, d);
+            if (s >= 60) active++;
+            if (s > most) { most = s; longest = d; }
+        }
+        long days = Math.max(1, ChronoUnit.DAYS.between(from, last) + 1);
+        LocalDate before = start(today, ago + 1);
+        View[] tiles = {
+                tile("Immersion time", Ui.time(all), all > 0 ? Ui.time(all / days) + " per day" : null),
+                tile("Previous " + names[range].toLowerCase(Locale.ROOT), Ui.time(store.total(before, start.minusDays(1))), null),
+                tile("Active days", String.valueOf(active), "Of " + days + (days == 1 ? " day" : " days")),
+                tile("Longest day", Ui.time(most), longest == null ? null : longest.format(DateTimeFormatter.ofPattern(range == 0 ? "EEEE" : "EEE, MMM d", Locale.ENGLISH)))};
+        int across = getResources().getConfiguration().screenWidthDp >= 600 ? 4 : 2;
+        for (int i = 0; i < tiles.length; i += across) {
+            LinearLayout line = box(false);
+            for (int j = i; j < i + across; j++) {
+                LinearLayout.LayoutParams p = lp(0, -1, 1);
+                if (j > i) p.leftMargin = ui.px(12);
+                line.addView(tiles[j], p);
+            }
+            space(l, line, i == 0 ? 10 : 12);
+        }
+        return l;
+    }
+
+    /** A figure on its card: the number large, its units small. */
+    private View tile(String label, String figure, String detail) {
+        LinearLayout l = card(null);
+        l.setPadding(ui.px(18), ui.px(16), ui.px(12), ui.px(16));
+        l.addView(text(label, 13, ui.medium, ui.ink2));
+        android.text.SpannableString s = new android.text.SpannableString(figure);
+        for (java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\s?[a-z]+\\s?").matcher(figure); m.find(); ) {
+            s.setSpan(new android.text.style.AbsoluteSizeSpan(16, true), m.start(), m.end(), 0);
+            s.setSpan(new android.text.style.ForegroundColorSpan(ui.ink2), m.start(), m.end(), 0);
+        }
+        TextView n = text("", 30, ui.bold, ui.ink);
+        n.setText(s);
+        n.setSingleLine();
+        n.setIncludeFontPadding(false);
+        space(l, n, 5);
+        if (detail != null) space(l, text(detail, 13, ui.regular, ui.ink2), 5);
+        return l;
+    }
+
+    private TextView heading(String title) {
+        TextView t = text(title, 17, ui.bold, ui.ink);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
+    private View chartSection() {
+        LinearLayout l = box(true);
+        boolean weeks = range == 1;
+        l.addView(heading(range == 0 ? "Time per Day" : weeks ? "Time per Week" : "Time per Month"));
+        periods.clear();
         List<double[]> values = new ArrayList<>();
         List<String> labels = new ArrayList<>();
+        int filled = 0, past = 0, top = -1;
+        double most = 0;
         for (LocalDate from = start, to; !from.isAfter(end); from = to.plusDays(1)) {
-            to = range == 0 ? from : range == 1 ? Store.monday(from).plusDays(6) : from.plusMonths(1).minusDays(1);
+            to = range == 0 ? from : weeks ? Store.monday(from).plusDays(6) : from.plusMonths(1).minusDays(1);
             if (to.isAfter(end)) to = end;
-            labels.add(range == 0 ? from.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) : range == 2 ? from.format(DateTimeFormatter.ofPattern("MMMMM", Locale.ENGLISH))
+            labels.add(range == 0 ? from.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)) : range == 2 ? from.format(DateTimeFormatter.ofPattern("MMMMM", Locale.ENGLISH))
                     : from.equals(to) ? String.valueOf(from.getDayOfMonth()) : from.getDayOfMonth() + "–" + to.getDayOfMonth());
             periods.add(new LocalDate[] {from, to});
             double[] v = new double[7];
-            for (Map.Entry<String, Double> e : store.between(from, to).entrySet()) v[store.slot(e.getKey())] += e.getValue();
+            double sum = 0;
+            for (Map.Entry<String, Double> e : store.between(from, to).entrySet()) { v[store.slot(e.getKey())] += e.getValue(); sum += e.getValue(); }
             values.add(v);
+            if (!from.isAfter(last)) past++;
+            if (sum >= 1) filled++;
+            if (sum > most) { most = sum; top = periods.size() - 1; }
         }
-        LinearLayout detail = box(true);
-        java.util.function.IntConsumer select = i -> {
+        String unit = range == 0 ? "day" : weeks ? "week" : "month";
+        String summary = top < 0 ? "No immersion" : filled + " of " + past + " " + unit + (past == 1 ? "" : "s") + ", longest: " + Ui.time(most) + ", " + name(top);
+        TextView readout = text(summary, 13, ui.regular, ui.ink2);
+        readout.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        space(l, readout, 6);
+        Bars bars = new Bars(this, ui, values, labels, i -> {
             // Without a selected column, the whole period.
             LocalDate from = i < 0 ? start : periods.get(i)[0], to = i < 0 ? end : periods.get(i)[1];
-            Map<String, Double> times = store.between(from, to);
-            detail.removeAllViews();
-            LinearLayout head = box(false);
-            String name = i < 0 ? "Total" : from.equals(today) && to.equals(today) ? "Today" : range == 0 ? from.format(DAY) : range == 1 ? from.format(SHORT) + " – " + to.format(SHORT) : from.format(MONTH);
-            head.addView(text(name, 15, ui.bold, ui.ink), lp(0, -2, 1));
-            head.addView(text(Ui.time(times.values().stream().mapToDouble(x -> x).sum()), 15, ui.bold, ui.ink));
-            detail.addView(head);
-            rows(detail, times);
-        };
-        Bars bars = new Bars(this, ui, values, labels, -1, select);
-        bars.setContentDescription("Immersion time per period. The selected column is listed below.");
-        LinearLayout.LayoutParams p = lp(-1, ui.px(ui.eink ? 150 : 190), 0);
+            double sum = store.total(from, to);
+            readout.setText(i < 0 ? summary : name(i) + ", " + (sum < 1 ? "no immersion" : Ui.time(sum)));
+            fillApps(from, to);
+        });
+        bars.past = past;
+        bars.setContentDescription("Immersion time per " + unit + ". The apps of the selected column are listed below.");
+        LinearLayout.LayoutParams p = lp(-1, ui.px(ui.eink ? 190 : 231), 0);
         p.topMargin = ui.px(6);
         l.addView(bars, p);
-        select.accept(-1);
-        space(l, detail, 12);
+        if (rise && !ui.eink) bars.rise();
+        rise = false;
         return l;
+    }
+
+    private String name(int i) {
+        LocalDate from = periods.get(i)[0], to = periods.get(i)[1];
+        return range == 2 ? from.format(DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH)) : from.equals(to) ? from.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.ENGLISH)) : from.format(SHORT) + "–" + to.getDayOfMonth();
+    }
+
+    private View appsSection() {
+        LinearLayout l = box(true);
+        l.addView(heading("Apps"));
+        apps = box(true);
+        apps.setBackground(shape(ui.surface, ui.line, ui.eink ? 2 : 0, 14));
+        space(l, apps, 10);
+        fillApps(start, end);
+        return l;
+    }
+
+    private void fillApps(LocalDate from, LocalDate to) {
+        if (apps == null) return;
+        apps.removeAllViews();
+        rows(apps, store.between(from, to));
     }
 
     /** The first day of the week, month, or year, `back` before the current one. */
@@ -448,15 +612,16 @@ public class MainActivity extends Activity {
         v.setAlpha(on ? 1 : ui.eink ? 0 : .3f);
     }
 
-    private View calendarCard(LocalDate today) {
-        LinearLayout l = card("Calendar");
-        TextView caption = text("", 15, ui.medium, ui.ink);
-        java.util.function.Consumer<LocalDate> select = d -> caption.setText((d.equals(today) ? "Today" : d.format(DAY)) + ": " + Ui.time(store.total(d, d)));
+    private View calendarSection(LocalDate today) {
+        LinearLayout l = box(true);
+        l.addView(heading("Calendar"));
+        TextView caption = text("", 13, ui.regular, ui.ink2);
+        java.util.function.Consumer<LocalDate> select = d -> caption.setText((d.equals(today) ? "Today" : d.format(DAY)) + ", " + Ui.time(store.total(d, d)));
         Year year = new Year(this, ui, store, select);
         year.setContentDescription("Immersion time per day. The selected day is written below.");
-        space(l, year, 10);
         select.accept(today);
-        space(l, caption, 10);
+        space(l, caption, 6);
+        space(l, year, 12);
         LinearLayout scale = box(false);
         scale.addView(text("Less", 13, ui.regular, ui.ink2));
         View steps = new View(this) {
@@ -502,7 +667,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < apps.size(); i += size) {
             List<View> rows = new ArrayList<>();
             for (Map.Entry<String, String> a : apps.subList(i, Math.min(apps.size(), i + size)))
-                rows.add(toggle(a.getValue(), null, store.isTracked(a.getKey()), on -> new Thread(() -> store.track(a.getKey(), a.getValue(), on)).start()));
+                rows.add(toggle(a.getValue(), null, store.isTracked(a.getKey()), on -> tracking.execute(() -> store.track(a.getKey(), a.getValue(), on))));
             blocks.add(group(i == 0 ? "Tracked Apps" : null, rows.toArray(new View[0])));
         }
     }
@@ -537,14 +702,11 @@ public class MainActivity extends Activity {
         LinearLayout card = box(true);
         card.setBackground(shape(ui.surface, ui.line, ui.eink ? 2 : 0, 14));
         for (int i = 0; i < rows.length; i++) {
-            if (i > 0) {
-                View rule = new View(this);
-                rule.setBackgroundColor(ui.line);
-                card.addView(rule, lp(-1, Math.max(1, ui.px(1)), 0));
-            }
+            if (i > 0) card.addView(rule(), lp(-1, Math.max(1, ui.px(1)), 0));
             card.addView(rows[i]);
         }
         l.addView(card, lp(-1, -2, 0));
+        l.setTag(GROUP);
         return l;
     }
 

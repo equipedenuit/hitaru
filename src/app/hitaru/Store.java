@@ -106,6 +106,9 @@ final class Store {
             // Keep the unreadable text instead of writing over it.
             prefs.edit().putString("days_damaged", prefs.getString("days", "")).apply();
         }
+        keepDefault("server", R.string.server_default);
+        keepDefault("code", R.string.hub_code);
+        keepDefault("addresses", R.string.hub_addresses);
         own.name = (Build.MANUFACTURER.substring(0, 1).toUpperCase(Locale.ROOT) + Build.MANUFACTURER.substring(1) + " " + Build.MODEL).trim();
         try {
             readOthers(new JSONObject(prefs.getString("others", "{}")));
@@ -125,7 +128,21 @@ final class Store {
 
     boolean eink() { return prefs.getBoolean("eink", c.getResources().getBoolean(R.bool.eink_default)); }
 
-    String server() { return prefs.getString("server", c.getString(R.string.server_default)); }
+    String server() { return prefs.getString("server", ""); }
+
+    String code() { return prefs.getString("code", ""); }
+
+    String addresses() { return prefs.getString("addresses", ""); }
+
+    void setComputer(String code, String addresses) {
+        prefs.edit().putString("code", code.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""))
+                .putString("addresses", addresses.trim()).remove("hub").apply();
+    }
+
+    /** A personal build comes with its addresses and code. They are kept when a public build replaces it. */
+    private void keepDefault(String key, int resource) {
+        if (!prefs.contains(key) && !c.getString(resource).isEmpty()) prefs.edit().putString(key, c.getString(resource)).apply();
+    }
 
     void setServer(String url) {
         url = url.trim().replaceAll("/+$", "");

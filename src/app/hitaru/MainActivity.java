@@ -408,31 +408,17 @@ public class MainActivity extends Activity {
 
         LinearLayout mimizuku = card("Mimizuku address");
         space(mimizuku, text("The listening time comes from the Mimizuku server, with the YouTube time it reads from the browser. Leave it empty to count the Mimizuku app like the others.", 14, ui.regular, ui.ink2), 4);
-        EditText url = new EditText(this);
-        url.setText(store.server());
-        url.setHint("https://…");
-        url.setSingleLine();
-        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        url.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        url.setTypeface(ui.regular);
-        url.setTextSize(15);
-        url.setTextColor(ui.ink);
-        url.setHintTextColor(ui.ink2);
-        url.setBackground(shape(ui.surface, ui.line, ui.eink ? 1.5f : 1, 10));
-        url.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
+        EditText url = field(store.server(), "https://…");
         space(mimizuku, url, 10);
         space(mimizuku, button("Save", true, () -> {
             store.setServer(url.getText().toString());
-            settings = false;
-            page = 0;
-            show();
-            sync();
+            back();
         }), 10);
         blocks.add(mimizuku);
 
         LinearLayout devices = card("Other devices");
         List<Store.Device> others = store.otherDevices();
-        space(devices, text(others.isEmpty() ? "The time of other devices is added when this one reaches the computer, at home or through Tailscale."
+        space(devices, text(others.isEmpty() ? "A computer can add up the time of several devices. Type the sync code that its hub shows. On the same Wi-Fi, the address can stay empty."
                 : "Their time is included in all figures.", 14, ui.regular, ui.ink2), 4);
         for (Store.Device d : others) {
             LinearLayout row = box(false);
@@ -442,6 +428,13 @@ public class MainActivity extends Activity {
             row.addView(text(new java.text.SimpleDateFormat("MMM d, HH:mm", Locale.ENGLISH).format(new Date(d.at)), 15, ui.medium, ui.ink));
             space(devices, row, 9);
         }
+        EditText code = field(store.code(), "Sync code"), address = field(store.addresses(), "Address of the computer (optional)");
+        space(devices, code, 10);
+        space(devices, address, 8);
+        space(devices, button("Save", true, () -> {
+            store.setComputer(code.getText().toString(), address.getText().toString());
+            back();
+        }), 10);
         blocks.add(devices);
 
         blocks.add(text("Tracked apps", 16, ui.bold, ui.ink));
@@ -451,6 +444,22 @@ public class MainActivity extends Activity {
             if (store.fromServer(a.getKey())) continue;
             blocks.add(toggle(a.getValue(), store.isTracked(a.getKey()), on -> new Thread(() -> store.track(a.getKey(), a.getValue(), on)).start()));
         }
+    }
+
+    private EditText field(String value, String hint) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setHint(hint);
+        e.setSingleLine();
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        e.setTypeface(ui.regular);
+        e.setTextSize(15);
+        e.setTextColor(ui.ink);
+        e.setHintTextColor(ui.ink2);
+        e.setBackground(shape(ui.surface, ui.line, ui.eink ? 1.5f : 1, 10));
+        e.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
+        return e;
     }
 
     private View toggle(String label, boolean on, java.util.function.Consumer<Boolean> change) {

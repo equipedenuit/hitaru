@@ -2,8 +2,11 @@
 """Keeps the immersion time of each device, so that every device can show the sum.
 
 A device posts its own time to /sync and gets back what the others sent. Request and answer are
-signed (HMAC-SHA256) with the key that build.sh puts in the app. The time spent in Terebi on this
+signed (HMAC-SHA256) with the sync code, made on the first start and typed once in the app. The time spent in Terebi on this
 computer is added from Terebi's own log, which is only read.
+
+    python3 hub.py           runs the hub
+    python3 hub.py --code    shows the sync code
 """
 import datetime as dt
 import hashlib
@@ -11,23 +14,34 @@ import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("HITARU_PORT", "8797"))
 DATA = os.path.expanduser(os.environ.get("HITARU_DATA", "~/.local/share/hitaru"))
-KEY = open(os.path.expanduser("~/.local/share/hitaru-build/sync-key")).read().strip().encode()
 TEREBI_LOG = os.path.expanduser("~/.local/share/Telly/telly-log.sqlite")
 TEREBI = "com.telly.player.fork"
 LIMIT = 4_000_000
 lock = threading.Lock()
 
 
-def sign(body):
-    return hmac.new(KEY, body, hashlib.sha256).hexdigest()
+def codes():
+    """The sync code, made if there is none. Other lines of the file are older codes that still work."""
+    path = os.path.join(DATA, "code")
+    if not os.path.exists(path):
+        os.makedirs(DATA, mode=0o700, exist_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(16)) + "\n")
+    return [line.strip() for line in open(path) if line.strip()]
+
+
+def sign(code, body):
+    return hmac.new(code.encode(), body, hashlib.sha256).hexdigest()
 
 
 def clean(d):
@@ -91,7 +105,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/sync" or not 0 < size <= LIMIT:
             return self.send_error(404)
         body = self.rfile.read(size)
-        if not hmac.compare_digest(sign(body), self.headers.get("X-Signature", "")):
+        signature = self.headers.get("X-Signature", "").encode()
+        code = next((c for c in codes() if hmac.compare_digest(sign(c, body).encode(), signature)), None)
+        if not code:
             return self.send_error(403)
         try:
             d = json.loads(body)
@@ -100,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(400)
         self.send_response(200)
         self.send_header("Content-Length", str(len(out)))
-        self.send_header("X-Signature", sign(out))
+        self.send_header("X-Signature", sign(code, out))
         self.end_headers()
         self.wfile.write(out)
 
@@ -109,7 +125,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    os.makedirs(DATA, mode=0o700, exist_ok=True)
+    code = codes()[0]
+    if "--code" in sys.argv:
+        print("-".join(code[i:i + 4] for i in range(0, len(code), 4)))
+        sys.exit()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     if "HITARU_PORT" not in os.environ:
         try:  # lets a device on the same network find this computer whatever its address

@@ -27,13 +27,13 @@ final class Hub {
         return s.toString();
     }
 
-    /** Tries the last address that worked, the ones of the build, and then the local network. */
+    /** Tries the last address that worked, the ones of the settings, and then the local network. */
     static String send(Context c, Store store, String text) {
-        String key = c.getString(R.string.hub_key);
+        String key = store.code();
         if (key.isEmpty()) return null;
         Set<String> known = new LinkedHashSet<>();
         known.add(store.prefs.getString("hub", ""));
-        for (String a : c.getString(R.string.hub_addresses).split(" ")) known.add(a);
+        for (String a : store.addresses().split("[ ,]+")) known.add(a);
         known.remove("");
         for (String a : known) {
             String answer = post(a, key, text);

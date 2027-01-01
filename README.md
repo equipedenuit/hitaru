@@ -14,4 +14,4 @@ Everything stays on the device. It needs Android 8 or later, and the usage acces
 
 ## Credits
 
-Icon: [OpenMoji](https://openmoji.org) “hot springs” (CC BY-SA 4.0). Font: Instrument Sans (SIL Open Font License).
+Icon: [温泉に入るカピバラ](https://www.irasutoya.com/2016/05/blog-post_31.html) by いらすとや (Irasutoya), used under [its terms of use](https://www.irasutoya.com/p/terms.html); its copyright stays with the author. Font: Instrument Sans (SIL Open Font License).

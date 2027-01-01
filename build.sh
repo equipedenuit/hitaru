@@ -7,7 +7,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 export JAVA_HOME="${JAVA_HOME:-$HOME/Android/jdk}"; export PATH="$JAVA_HOME/bin:$PATH"
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"; TOOLS="$SDK/build-tools/36.0.0"; JAR="$SDK/platforms/android-36/android.jar"
 KEYS="$HOME/.local/share/hitaru-build"   # keep it: an update must be signed with the same key
-VERSION_CODE=1; VERSION_NAME=1.0
+VERSION_CODE=2; VERSION_NAME=1.1
 
 OUT=Hitaru; [[ "${1:-}" == eink ]] && OUT=Hitaru-E-ink
 W="build/work-$OUT"; rm -rf "$W"; mkdir -p "$W/gen" "$W/classes" "$W/over/values" "$KEYS"
